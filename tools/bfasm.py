@@ -26,6 +26,16 @@ Conventions
   and `eq_flags` leave their inputs alone (they use a temp to copy and restore,
   which costs time proportional to the value).  The `move*` operations and
   `consume=True` / `keep=False` variants are destructive and cheaper.
+* Frames.  Normally every cell is a fixed place on the tape.  A program that
+  walks across data of unknown length (`[>]`) or that slides its own workspace
+  along the tape works in several "frames": groups of cells whose positions
+  are only known relative to each other.  `a.set_frames((lo, hi), ...)` names
+  the index ranges; `goto` then refuses to move between two frames, and
+  `a.hop(code, dst)` is the one way to cross (you give the raw code and the
+  cell, in the other frame, that it ends on).  `a.rebase(d)` says "this frame
+  has slid d cells to the right", so every cell of it keeps its index while the
+  pointer's index drops by d.  `with a.temps_from(cells):` makes `temp()` hand
+  out only the given cells (zeroed scratch cells of another frame).
 * Cell values are bytes, as in Benjamin: arithmetic wraps mod 256.
 * Output.  `a.to_bf()` is plain Brainfuck.  `a.to_benjamin()` maps each
   command to its word with `benjamin.OP_TO_WORD`, wraps eight words to a line,
@@ -125,6 +135,8 @@ class Asm:
         self._cur_indent = 0
         self._indent = 0
         self._depth = 0          # open brackets
+        self._frames = None      # list of (lo, hi) index ranges, see set_frames
+        self._scoped = False     # inside temps_from: never allocate new cells
 
     # ---------------------------------------------------------------- cells
 
@@ -153,6 +165,8 @@ class Asm:
         if self._pool:
             cell = min(self._pool)
             self._pool.remove(cell)
+        elif self._scoped:
+            raise AsmError("temps_from: out of scratch cells")
         else:
             cell = self._alloc()
         self._temps_out.add(cell)
@@ -191,10 +205,67 @@ class Asm:
         cell = int(cell)
         if not 0 <= cell < TAPE_SIZE:
             raise AsmError(f"cell {cell} is off the tape")
+        if self._frames is not None and self._frame_of(cell) != self._frame_of(self.ptr):
+            raise AsmError(f"goto from cell {self.ptr} to cell {cell} crosses frames; use hop()")
         d = cell - self.ptr
         if d:
             self._put((">" if d > 0 else "<") * abs(d))
             self.ptr = cell
+
+    def set_frames(self, *ranges):
+        """Declare frames as (lo, hi) index ranges, lo <= index < hi. From now on
+        `goto` raises AsmError if it would move between two different frames
+        (cells outside all ranges count as one extra frame). Call with no
+        arguments to switch the check off."""
+        ranges = [(int(lo), int(hi)) for lo, hi in ranges]
+        for i, (lo, hi) in enumerate(ranges):
+            if lo >= hi:
+                raise AsmError(f"empty frame {(lo, hi)}")
+            for lo2, hi2 in ranges[i + 1:]:
+                if lo < hi2 and lo2 < hi:
+                    raise AsmError(f"frames {(lo, hi)} and {(lo2, hi2)} overlap")
+        self._frames = ranges or None
+
+    def _frame_of(self, cell):
+        for i, (lo, hi) in enumerate(self._frames):
+            if lo <= cell < hi:
+                return i
+        return None  # cells outside every frame count as one more frame
+
+    def hop(self, code, dst):
+        """Emit raw code that moves the pointer by a distance only the data
+        knows (such as `[>]`) and ends on `dst`, a cell of another frame. You
+        promise where it ends; nothing checks it here. With frames set, `dst`
+        must be in a frame."""
+        dst = int(dst)
+        if self._frames is not None and self._frame_of(dst) is None:
+            raise AsmError(f"hop target {dst} is in no frame")
+        self._put(code)
+        self.ptr = dst
+
+    def rebase(self, delta):
+        """The frame the pointer is in has slid `delta` cells to the right on the
+        tape (because your code moved all of its live cells that way). No code is
+        emitted. Every cell of the frame keeps its index; the pointer, which has
+        not moved, is now on the cell `delta` lower."""
+        self.ptr -= int(delta)
+        if self.ptr < 0:
+            raise AsmError("rebase moved the pointer below cell 0")
+
+    @contextmanager
+    def temps_from(self, cells):
+        """Within the block, `temp()` hands out only `cells` (each must be 0 when
+        taken and is 0 again when given back). Use it for scratch cells in a
+        frame other than the one `a.temp()` normally allocates from. They need
+        not be allocated here; they must not be used for anything else."""
+        saved = (self._pool, self._temps_out, self._scoped)
+        self._pool, self._temps_out, self._scoped = sorted(int(c) for c in cells), set(), True
+        try:
+            yield
+            if self._temps_out:
+                raise AsmError(f"scoped temps never released: {sorted(self._temps_out)}")
+        finally:
+            self._pool, self._temps_out, self._scoped = saved
 
     def raw(self, code, ptr_after):
         """Emit raw Brainfuck. You state where the pointer ends: `ptr_after`

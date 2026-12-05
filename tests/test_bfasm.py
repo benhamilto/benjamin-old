@@ -256,6 +256,87 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(cells(m, x, y), [3, 5])
 
 
+class FrameTests(unittest.TestCase):
+    def run_raw(self, a):
+        machine = benjamin.Machine(stdin=io.BytesIO(b""), stdout=io.BytesIO())
+        machine.run(benjamin.compile_program(a.to_benjamin()))
+        return machine
+
+    def test_goto_across_frames_is_refused(self):
+        a = Asm()
+        a.set_frames((0, 10), (10, 20))
+        a.goto(3)
+        with self.assertRaises(AsmError):
+            a.goto(12)
+        a.set_frames()          # check off again
+        a.goto(12)
+
+    def test_overlapping_frames_are_refused(self):
+        with self.assertRaises(AsmError):
+            Asm().set_frames((0, 10), (9, 20))
+
+    def test_hop_follows_the_data(self):
+        # A run of nonzero cells of unknown length ends in the other frame.
+        for n in (1, 2, 3):
+            a = Asm()
+            a.set_frames((0, 4), (4, 12))
+            for i in range(1, n + 1):
+                a.set(i, 1)
+            a.goto(0)
+            a.hop(">[>]", n + 1 if n + 1 >= 4 else 4)  # lands on the first zero after the run
+            self.assertEqual(a.ptr, max(4, n + 1))
+            m = self.run_raw(a)
+            self.assertEqual(m.ptr, n + 1)
+
+    def test_hop_target_must_be_in_a_frame(self):
+        a = Asm()
+        a.set_frames((0, 4))
+        with self.assertRaises(AsmError):
+            a.hop(">", 7)
+
+    def test_rebase_slides_a_frame(self):
+        a = Asm()
+        a.var("pad")
+        x = a.var("x")
+        y = a.var("y")
+        a.set(x, 3)
+        a.move_add(y, x)        # the value now lives in physical cell 2
+        a.rebase(1)             # ... which is x from now on
+        a.inc(x)
+        a.inc(x)
+        m = self.run_raw(a)
+        self.assertEqual(m.tape[2], 5)
+        self.assertEqual(m.ptr, 2)
+        self.assertEqual(a.ptr, 1)   # x's index: the pointer is on x
+
+    def test_temps_from_uses_only_the_given_cells(self):
+        a = Asm()
+        x = a.var("x")
+        a.set(x, 3)
+        with a.temps_from([20, 22]):
+            with a.when(x):          # needs two scratch cells
+                a.inc(x)
+            self.assertEqual(sorted(a._pool), [20, 22])
+            with a.temps_from([30]):
+                t = a.temp()
+                self.assertEqual(int(t), 30)
+                with self.assertRaises(AsmError):
+                    a.temp()
+                a.release(t)
+        self.assertEqual(a.cells_used, 1)   # nothing was allocated
+        m = self.run_raw(a)
+        self.assertEqual(m.tape[0], 4)
+        self.assertEqual(sum(m.tape), 4)
+
+    def test_temps_from_runs_out(self):
+        a = Asm()
+        with a.temps_from([20]):
+            t = a.temp()
+            with self.assertRaises(AsmError):
+                a.temp()
+            a.release(t)
+
+
 class LibraryContractTests(unittest.TestCase):
     def build(self, comments=1):
         a = Asm(comments=comments)

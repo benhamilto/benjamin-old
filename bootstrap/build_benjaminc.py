@@ -6,7 +6,9 @@ assembler (tools/bfasm.py), which produces Brainfuck, which becomes Benjamin
 words. The result reads Benjamin source on stdin and writes a C program on
 stdout.
 
-What the generated compiler does, one input byte at a time (EOF reads as 0):
+The front end (word matcher, comment skipping, capital tracking) lives in
+frontend.py, which build_benjamini.py uses too. What the generated compiler
+does, one input byte at a time (EOF reads as 0):
 
   * `#` skips to the end of the line (a `\\n` or `\\r`) and forgets any
     partly matched word.
@@ -37,8 +39,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools"))
 from bfasm import Asm  # noqa: E402
-
-WORD = "benjamin"
+sys.path.insert(0, HERE)
+import frontend  # noqa: E402
 
 PRELUDE = (
     "#include <stdio.h>\n"
@@ -75,92 +77,27 @@ Compiling this very file gives the C source of a native copy of this compiler.
 
 def build():
     a = Asm(comments=1)
-    run, c, k, caps, pos, depth, ml, mu, f0, fh, fb, fB, m, s, g0, g1, g2, q = a.vars(
-        "run", "c", "k", "caps", "pos", "depth", "ml", "mu", "f0", "fh", "fb", "fB",
-        "m", "s", "g0", "g1", "g2", "q",
-    )
+    v = frontend.Vars.alloc(a)
+    depth = v.depth
 
-    def skip_comment():
-        # Read and discard bytes up to a line end or EOF.
-        a.set(s, 1)
-        with a.while_(s):
-            a.read(c)
-            a.eq_flags(c, [0, 10, 13], [g0, g1, g2], keep=False)
-            with a.when(g0):
-                a.set(run, 0)  # EOF inside a comment ends the whole run
-            a.move_add(q, g0)
-            a.move_add(q, g1)
-            a.move_add(q, g2)
-            with a.when(q, consume=True):
-                a.clear(s)
+    def good():
+        def begin_loop():
+            a.inc(depth)
+            a.print_str(C_FOR_POSITION[1])
 
-    def reset_word():
-        a.clear(k)
-        a.clear(caps)
-        a.clear(pos)
+        def end_loop():
+            a.if_eq(depth, 0,
+                    lambda: a.print_str(ERR_END),
+                    lambda: (a.dec(depth), a.print_str(C_FOR_POSITION[2])))
 
-    def state_case(i):
-        # In state i the next letter is WORD[i], as lower or upper case. The same
-        # pass also looks for EOF, '#', and b/B (a restart after a mismatch).
-        lower = ord(WORD[i])
-
-        def body():
-            a.eq_flags(c, [lower, lower - 32, 0, ord("#"), ord("b"), ord("B")],
-                       [ml, mu, f0, fh, fb, fB], keep=False)
-        return body
-
-    def nomatch():
-        a.comment("not the next letter: start over, maybe on a new b/B")
-        reset_word()
-        a.move(ml, fb)
-        a.move(mu, fB)
-        with a.when(f0, consume=True):
-            a.set(run, 0)
-        with a.when(fh, consume=True):
-            skip_comment()
-
-    def emit_command():
-        a.comment("all 8 letters seen: emit the command")
-
-        def good():
-            def begin_loop():
-                a.inc(depth)
-                a.print_str(C_FOR_POSITION[1])
-
-            def end_loop():
-                a.if_eq(depth, 0,
-                        lambda: a.print_str(ERR_END),
-                        lambda: (a.dec(depth), a.print_str(C_FOR_POSITION[2])))
-
-            cases = {1: begin_loop, 2: end_loop}
-            for p in range(3, 9):
-                cases[p] = (lambda p=p: a.print_str(C_FOR_POSITION[p]))
-            a.switch(pos, cases, keep=False)
-
-        a.if_eq(caps, 1, good, lambda: a.print_str(ERR_CAPS))
-        reset_word()
-
-    def advance():
-        a.inc(k)
-        with a.when(mu, consume=True):
-            a.inc(caps)
-            a.copy(pos, k)
-        a.if_eq(k, 8, emit_command)
+        cases = {1: begin_loop, 2: end_loop}
+        for p in range(3, 9):
+            cases[p] = (lambda p=p: a.print_str(C_FOR_POSITION[p]))
+        a.switch(v.pos, cases, keep=False)
 
     a.comment("prelude")
     a.print_str(PRELUDE)
-    a.set(run, 1)
-    a.comment("main loop: one input byte per round")
-    with a.while_(run):
-        a.read(c)
-        a.switch(k, [(i, state_case(i)) for i in range(8)])
-        a.add_var(m, ml)
-        a.add_var(m, mu)
-        a.if_nz(m, None, nomatch, consume=True)
-        a.add_var(m, ml)
-        a.add_var(m, mu)
-        with a.when(m, consume=True):
-            advance()
+    frontend.emit(a, v, good, lambda: a.print_str(ERR_CAPS))
     a.comment("end of input")
     a.if_nz(depth, lambda: a.print_str(ERR_BEGIN))
     a.print_str(EPILOGUE)
