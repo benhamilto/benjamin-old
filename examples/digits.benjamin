@@ -1,0 +1,28 @@
+# Print the digits 0 to 9, then a newline.
+# Written by hand, to show what commented Benjamin looks like.
+#
+#   Benjamin = begin loop   bEnjamin = end loop
+#   beNjamin = right        benJamin = left
+#   benjAmin = add          benjaMin = subtract
+#   benjamIn = output       benjamiN = input
+
+benjAmin benjAmin benjAmin benjAmin             # cell 0 = 8
+benjAmin benjAmin benjAmin benjAmin
+Benjamin                                        # repeat 8 times:
+  beNjamin                                      #   go to cell 1
+  benjAmin benjAmin benjAmin                    #   add 6
+  benjAmin benjAmin benjAmin
+  benJamin benjaMin                             #   back to cell 0, count down
+bEnjamin                                        # cell 1 is now 48, the character '0'
+
+beNjamin beNjamin                               # go to cell 2
+benjAmin benjAmin benjAmin benjAmin benjAmin    # cell 2 = 10, the loop counter
+benjAmin benjAmin benjAmin benjAmin benjAmin
+Benjamin                                        # repeat 10 times:
+  benJamin benjamIn benjAmin                    #   print cell 1, move on to the next digit
+  beNjamin benjaMin                             #   count down
+bEnjamin
+
+benjAmin benjAmin benjAmin benjAmin benjAmin    # cell 2 = 10 again,
+benjAmin benjAmin benjAmin benjAmin benjAmin    # which is a newline:
+benjamIn                                        # print it

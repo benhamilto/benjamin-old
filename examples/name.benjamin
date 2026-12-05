@@ -1,0 +1,31 @@
+# Prints "Benjamin". Generated with: tools/text2benjamin.py
+
+beNjamin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin Benjamin  # print 'B'
+benJamin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin
+benjAmin benjAmin benjAmin beNjamin benjaMin bEnjamin benJamin benjAmin
+benjAmin benjAmin benjAmin benjAmin benjAmin benjamIn
+
+beNjamin benjAmin benjAmin benjAmin Benjamin benJamin benjAmin benjAmin  # print 'e'
+benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin
+beNjamin benjaMin bEnjamin benJamin benjAmin benjAmin benjAmin benjAmin
+benjAmin benjamIn
+
+benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin  # print 'n'
+benjAmin benjamIn
+
+benjaMin benjaMin benjaMin benjaMin benjamIn  # print 'j'
+
+benjaMin benjaMin benjaMin benjaMin benjaMin benjaMin benjaMin benjaMin  # print 'a'
+benjaMin benjamIn
+
+benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin  # print 'm'
+benjAmin benjAmin benjAmin benjAmin benjamIn
+
+benjaMin benjaMin benjaMin benjaMin benjamIn  # print 'i'
+
+benjAmin benjAmin benjAmin benjAmin benjAmin benjamIn  # print 'n'
+
+beNjamin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin benjAmin  # print byte 10
+benjAmin benjAmin benjAmin Benjamin benJamin benjaMin benjaMin benjaMin
+benjaMin benjaMin benjaMin benjaMin benjaMin benjaMin benjaMin beNjamin
+benjaMin bEnjamin benJamin benjamIn
