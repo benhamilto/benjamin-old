@@ -1,246 +1,91 @@
-# Implementing Brainfuck with ANTLR 4
+# Benjamin
 
-> **Brainfuq**, an interpreter for the language **Brainfuck** built with ANTLR
+Benjamin is a Brainfuck-like esoteric programming language. Its eight
+commands are the eight letters of its name. The name has two `n`s, so case
+tells them apart: lowercase `n` moves right and uppercase `N` moves left.
 
+| Command | Mnemonic      | Meaning                                                   | Brainfuck |
+| :-----: | ------------- | --------------------------------------------------------- | :-------: |
+|   `B`   | **B**egin     | If the current cell is 0, jump past the matching `e`      |    `[`    |
+|   `e`   | **e**nd       | If the current cell is not 0, jump back to the matching `B` |  `]`    |
+|   `n`   | **n**ext      | Move the pointer one cell right                           |    `>`    |
+|   `N`   | (capital = back) | Move the pointer one cell left                         |    `<`    |
+|   `a`   | **a**dd       | Add 1 to the current cell                                 |    `+`    |
+|   `m`   | **m**inus     | Subtract 1 from the current cell                          |    `-`    |
+|   `j`   | **j**ot       | Output the current cell as a byte                         |    `.`    |
+|   `i`   | **i**nput     | Read a byte into the current cell (0 at end of input)     |    `,`    |
 
+Other rules:
 
-## Build & Run
+- Commands are case-sensitive. `A`, `E`, `M` and so on are not commands.
+- `#` starts a comment that runs to the end of the line. Comments are needed
+  because ordinary English is full of `a`, `e`, `i`, `m` and `n`.
+- Any other character is ignored.
+- The tape has 30,000 cells. Each cell is a byte that wraps around, so 255 + 1 is 0.
+  Moving off either end of the tape is an error.
 
-There are currently no ready-to-use executable binary now but it's coming soon.
+The word `Benjamin` is itself a valid program: an empty loop, then
+"move right, print, add, subtract, read, move right".
 
-- Download jars of **ANTLR 4** and **Commons IO** and add them to your Java $CLASSPATH
-- `git clone https://github.com/allenx/Brainfuq`
-- `cd Brainfuq && javac *.java` and then you're good to go.
-- Use the convenient scripts to run our interpreter: `brainfuck` to interpret a brainfuck file, and `brainfucki` to enter the magnificent Brainfuck REPL.
+## Running it
 
-There are a few interesting demos in `./BrainfuckDemo/`, and you can just try them out.
+You need Python 3.8 or later. There are no other dependencies.
 
-
-
-## About Brainfuck
-
-**Brainfuck** is an esoteric programming language. The language consists of only 8 simple commands and an instruction pointer, and it's one of the smallest Turing Complete programming languages, meaning it can literally do anything you do with other languages you use.
-
-Below is the commands table for **Brainfuck**:
-
-| Character | Meaning                                  |
-| :-------: | :--------------------------------------- |
-|    `>`    | Increment the data pointer (to point to the next cell to the right). |
-|    `<`    | Decrement the data pointer (to point to the next cell to the left). |
-|    `+`    | Increment (increase by one) the byte at the data pointer. |
-|    `-`    | Decrement (decrease by one) the byte at the data pointer. |
-|    `.`    | Output the byte at the data pointer.     |
-|    `,`    | Accept one byte of input, storing its value in the byte at the data pointer. |
-|    `[`    | If the byte at the data pointer is zero, then instead of moving the data pointer forward to the next command, jump it *forward* to the command after the *matching* `]` command. |
-|    `]`    | If the byte at the data pointer is nonzero, then instead of moving the instruction pointer forward to the next command, jump it *back* to the command after the *matching* `[` command. |
-
-
-
-## About ANTLR 4
-
-**ANTLR** (ANother Tool for Language Recognition) is a powerful parser generator for reading, processing, executing, or translating structured text or binary files. It's widely used to build languages, tools, and frameworks. From a grammar, ANTLR generates a parser that can build and walk parse trees.
-
-**ANTLR 4** is the backbone of **Brainfuq** and it's very powerful.
-
-
-
-## Implementing the Grammar
-
-**ANTLR 4** is so declarative we can use it to build amazing grammars just like writing Context Free Grammars in **Compiler Principle**.
-
-So implementing Brainfuck is super easy just like below:
-
-```c++
-grammar Brainfuq;
-
-top : prog;
-prog : (loop | ops)*;
-
-ops : op=(INPUT | OUTPUT | INC | DEC | P_INC | P_DEC);
-loop : LOOP_START prog LOOP_END;
-INPUT : ',';
-OUTPUT : '.';
-INC : '+';
-DEC : '-';
-P_INC : '>';
-P_DEC : '<';
-
-LOOP_START : '[';
-LOOP_END : ']';
-
-WS : [ \n\t\r]+ -> skip;
+```sh
+python3 benjamin.py examples/hello.benjamin     # run a file
+python3 benjamin.py -e 'aaaaaaaaBnaaaaaaNmenj'  # run code from the command line (prints 0)
+echo hi | python3 benjamin.py examples/cat.benjamin
+python3 benjamin.py                             # start the REPL (:tape, :reset, :help, :quit)
 ```
 
-And then `antlr` this `.g4` file to generate the parser, tokens, visitor and lexer.
+## Examples
 
+| File | What it does |
+| ---- | ------------ |
+| `examples/digits.benjamin` | Prints `0123456789`. Written by hand with comments, so it's the best one to read first. |
+| `examples/name.benjamin` | Prints `Benjamin`. |
+| `examples/hello.benjamin` | Prints `Hello World!`. |
+| `examples/cat.benjamin` | Echoes one byte of input. |
+| `examples/fibonacci.benjamin` | Prints the Fibonacci numbers below 100. |
+| `examples/sierpinski.benjamin` | Draws a Sierpinski triangle in ASCII. |
+| `examples/mandelbrot.benjamin` | Draws the Mandelbrot set. It takes about 4 minutes in this interpreter. |
 
+Here is `digits.benjamin`:
 
-## Implementing the Interpreter
+```
+aaaaaaaa              # cell 0 = 8
+B                     # repeat 8 times:
+  n aaaaaa            #   cell 1 += 6
+  N m                 #   cell 0 -= 1
+e                     # cell 1 is now 48, the character '0'
 
-> Visiting Parse Tree (nodes and leaves)
->
-> Reading Input
->
-> Constructing REPL (an interactive shell)
->
-> Sytactic Sugar
+n n aaaaaaaaaa        # cell 2 = 10, the loop counter
+B                     # repeat 10 times:
+  N j a               #   print cell 1, then move on to the next digit
+  n m                 #   count down
+e
 
-#### Visiting Parse Tree
-
-After generating the parser, tokens, visitor(a visitor template) and lexer for brainfuck, it's time for us to walk through the Parse Tree manually.
-
-Inside the class `BrainfuqBaseVisitor`, we can see four methods which return generic-typed values:
-
-```java
-@Override public T visitTop(BrainfuqParser.TopContext ctx) {return visitChildren(ctx);}
-@Override public T visitProg(BrainfuqParser.ProgContext ctx) {return visitChildren(ctx);}
-@Override public T visitOps(BrainfuqParser.OpsContext ctx) {return visitChildren(ctx);}
-@Override public T visitLoop(BrainfuqParser.LoopContext ctx) {return visitChildren(ctx);}
+aaaaaaaaaa j          # cell 2 = 10 again, which is a newline: print it
 ```
 
-These are the visiting methods we should override and implement in our own way.
+## Tools
 
-So it's time to write a custom class extending `BrainfuqBaseVisitor`. Let's call it `BFInterpreter`. 
+- `tools/bf2benjamin.py FILE.bf` translates a Brainfuck program into Benjamin.
+  It keeps the layout and moves Brainfuck's free-text comments behind `#`.
+  Any Brainfuck program can become a Benjamin program this way.
+- `tools/text2benjamin.py "some text"` generates a program that prints the text.
 
-```java
-public class BFInterpreter extends BrainfuqBaseVisitor {
-    //Overriding those visiting methods
-    @Override
-    public Object visitOps(BrainfuqParser.OpsContext ctx) {
-        switch (ctx.op.getType()) {
-            case BrainfuqLexer.INPUT:
-                tape[dataPointer] = (byte) sc.next().charAt(0);
-                break;
-            //Other cases are omitted because it'll be too long to cover all the other code in here
-        }
-        return null;
-    }
-}
+## Tests
+
+```sh
+python3 -m unittest discover tests
 ```
 
+## How the interpreter works
 
+`benjamin.py` runs in two steps:
 
-#### Reading Input
-
-User input is an essential part of an interactive program. Since we are building a command line tool, which is also what most language interpreters offers. 
-
-Building a command line tool with Java is fun. And building a good one takes time.
-
-There are two ways to use Brainfuq, one is `brainfuck filename` which interprets a whole brainfuck text file and print out the result, and the other one is `brainfucki` which brings the user into the Brainfuck **REPL Evironment**. 
-
-To implement `brainfuck filename`, we can just simply read in the entry argument of `public static void main(String args[])` and treat is as the file name and then read in the file as file stream as follows:
-
-```java
-FileInputStream inStream = new FileInputStream(args[0]);
-final ANTLRInputStream input = new ANTLRInputStream(code);
-BrainfuqLexer lexer = new BrainfuqLexer(input);
-CommonTokenStream tokens = new CommonTokenStream(lexer);
-BrainfuqParser parser = new BrainfuqParser(tokens);
-BFInterpreter().visit(parser.top());
-//Simple enough right?
-```
-
-What's taking up most of the time is building the **REPL Evironment**.
-
-
-
-#### Constructing REPL (an interactive shell)
-
-> REPL: `(loop (print (eval (read))))` 
-
-Above is a LISP style definition of **REPL**. In case you don't know, **REPL** is short for **Read-Eval-Print Loop**, basically it's like read a line, evaluate the line, print the result and loop from the start.
-
-Language learners love **REPL**, it's super convenient for trying out grammars and simple code.
-
-So, how do we construct the **REPL**?
-
-A simple `while (true)` loop in Java will do the loop thing of course.
-
-Below is how Brainfuq reads code line by line:
-
-```java
-Scanner commands = new Scanner(System.in);
-while (true) {
-	String command = commands.next();
-	//This command is a line of code
-}
-```
-
-Then we interprete this single line of command. Oh and, you would always want to reset the status of the data pointer and in **Brainfuck** because you want every loop to start from a clean state. So we do:
-
-```java
-bfInt.dataPointer = 0;
-bfInt.tape = null;
-bfInt.tape = new byte[bfInt.LENGTH];
-```
-
-And we want to print colored text in our **REPL** so that the user won't get bored and confused. Code Highlight is so important after all.
-
-How do we print colored text using Java's `System.out.print()`? The answer is  `ANSI Color`. 
-
-```Java
-//ANSI COLORS
-public static final String ANSI_RESET = "\u001B[0m";
-public static final String ANSI_RED = "\u001B[31m";
-public static final String ANSI_GREEN = "\u001B[32m";
-public static final String ANSI_CYAN_BACKGROUND = "\u001B[46m";
-
-//Now this BRAINFUCK has red color on "fuck"
-final String BRAINFUCK = "Brain" + ANSI_RED + "fuck" + ANSI_RESET;
-```
-
-By using `ANSI Colors` we made this happen:![brainfucki](https://raw.githubusercontent.com/allenx/Brainfuq/master/images/brainfucki.png)
-
-#### Syntactic Sugar
-
-> We added some emoji flavors to our beloved **Brainfuck**. **Brainfuq** now has full support for pure emoji (unicode) and  mixed-style programming.
-
-Everyone loves syntactic sugars as they make coding easy and fun. So I was thinking what about adding support for emoji just like what Swift (Apple's open source language) did.
-
-Now **Brainfuck** has a new, interesting, and intuitive command table:
-
-| Character | Meaning                                  |
-| :-------: | :--------------------------------------- |
-| `>` or 👉 | Increment the data pointer (to point to the next cell to the right). |
-| `<` or 👈 | Decrement the data pointer (to point to the next cell to the left). |
-| `+` or 👆 | Increment (increase by one) the byte at the data pointer. |
-| `-` or 👇 | Decrement (decrease by one) the byte at the data pointer. |
-| `.` or 🌚 | Output the byte at the data pointer.     |
-| `,` or 🌝 | Accept one byte of input, storing its value in the byte at the data pointer. |
-| `[` or 🌜 | If the byte at the data pointer is zero, then instead of moving the data pointer forward to the next command, jump it *forward* to the command after the *matching* `]` command. |
-| `]` or 🌛 | If the byte at the data pointer is nonzero, then instead of moving the instruction pointer forward to the next command, jump it *back* to the command after the *matching* `[` command. |
-
-And below is our emoji version of `Hello World`:
-
-```java
-👆👆👆👆👆👆👆👆🌜👉👆👆👆👆🌜👉👆👆👉👆👆👆👉👆👆👆👉👆👈👈👈👈👇🌛👉👆👉👆👉👇👉👉👆🌜👈🌛👈👇🌛👉👉🌚👉👇👇👇🌚👆👆👆👆👆👆👆🌚🌚👆👆👆🌚👉👉🌚👈👇🌚👈🌚👆👆👆🌚👇👇👇👇👇👇🌚👇👇👇👇👇👇👇👇🌚👉👉👆🌚👉👆👆🌚
-```
-
-Achieving this is actually easy.
-
-You may be thinking that, should we write another `.g4` file like `brainfuckEmoji.g4`? I actually tried that. And sadly it did not work out because the parser and lexer generated by **ANTLR 4** does not recognize unicode emoji at all!
-
-So a little trick is needed here. 
-
-We do it by character replacing (I know. It's easy).
-
-We read in the code, change the emoji (if there are any emojis) into it's coresponding token and then lex and parse it. All set.
-
-
-
-## TODO
-
-> Command Stacks
->
-> Better Error Handling
-
-When you're working with a Terminal, you would usually use your up and down arrow key to navigate through all your history commands in your **command stacks**.
-
-We want to do this in **Brainfuq REPL** too, I mean, although many language interpreters actually don't support this feature because of some limitations, I would still want to do this. 
-
-In Java command line applications, detecting arrow keys are nasty. So this is a **TODO**
-
-About **Better Error Handling**, here's thing: right now **Brainfuq REPL** has a major problem, that is, when you input an unfinished line of code and you would like to hit `Enter` to continue the code in a new line, **Brainfuq** does not know you're continuing your code. It just interprets your unfinished code, which is the first line as soon as you press `Enter`(`\n`). And what **Brainfuq** needs to do is analyze your code and know it's unfinished and only interpret the code if the code is finished (The AST is complete). This is another **TODO**
-
-
-
+1. **Compile.** It strips comments and pairs each `B` with its `e`, reporting
+   unmatched ones with line and column. It also folds runs such as `aaaa` into
+   one "add 4" step and turns the idiom `Bme` into "set to zero".
+2. **Run.** A loop walks the compiled steps over a 30,000-byte tape.

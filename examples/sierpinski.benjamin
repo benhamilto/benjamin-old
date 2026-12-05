@@ -1,0 +1,34 @@
+# Draws a Sierpinski triangle. The Brainfuck original is by Daniel Cristofani.
+# Translated from Brainfuck with tools/bf2benjamin.py.
+
+                                n
+                               a a
+                              a   a
+                             B N a a
+                            a       a
+                           a a     a a
+                          n   m   e   n
+                         a a a a a a a a
+                        B               n
+                       a a             a a
+                      N   m           e   n
+                     n a a n         n n a n
+                    n       n       a       N
+                   N N     N N     N N     N N
+                  N   B   m   B   m   n   a   N
+                 e n B m N a n n n j N N e n n n
+                B                               B
+               m n                             a a
+              a   a                           a   a
+             a a B n                         a a a a
+            N       m                       e       n
+           j N     N B                     m n     a N
+          e   a   n   B                   m   n   a   a
+         a a a a a a a a                 N N a n e n j B
+        m               e               n               e
+       e a             N N             N B             m B
+      m   n           a   N           e   a           n   B
+     m N a n         n n m B         m n a N         e a a n
+    B       m       N       m       n       e       N       N
+   N e     N N     N N     e a     a a     a a     a a     a a
+  a   j   a   a   a   j   B   m   e   N   e   a   a   a   a   a

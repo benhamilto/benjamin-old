@@ -1,0 +1,4 @@
+# Echo one byte of input. (An echo of all input would be: iBjie)
+# Translated from Brainfuck with tools/bf2benjamin.py.
+
+ij

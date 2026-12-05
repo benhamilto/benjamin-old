@@ -1,0 +1,11 @@
+# Prints "Benjamin". Generated with: tools/text2benjamin.py
+
+naaaaaaBNaaaaaaaaaanmeNaaaaaaj    # B
+naaaBNaaaaaaaaaanmeNaaaaaj        # e
+aaaaaaaaaj                        # n
+mmmmj                             # j
+mmmmmmmmmj                        # a
+aaaaaaaaaaaaj                     # m
+mmmmj                             # i
+aaaaaj                            # n
+naaaaaaaaaaBNmmmmmmmmmmnmeNj      # byte 10
