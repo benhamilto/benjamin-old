@@ -25,38 +25,57 @@ def run_example(name, stdin=b""):
         return run(f.read(), stdin)
 
 
+def w(bf):
+    """Spell a Brainfuck string as Benjamin words, to keep tests short."""
+    return " ".join(benjamin.OP_TO_WORD[ch] for ch in bf)
+
+
 class LanguageTests(unittest.TestCase):
+    def test_each_capital_position_is_a_command(self):
+        self.assertEqual(
+            benjamin.WORD_TO_OP,
+            {
+                "Benjamin": "[", "bEnjamin": "]", "beNjamin": ">", "benJamin": "<",
+                "benjAmin": "+", "benjaMin": "-", "benjamIn": ".", "benjamiN": ",",
+            },
+        )
+
     def test_add_and_output(self):
-        self.assertEqual(run("a" * 65 + "j"), b"A")
+        self.assertEqual(run(w("+" * 65 + ".")), b"A")
 
     def test_cells_wrap_around(self):
-        self.assertEqual(run("mj"), b"\xff")
-        self.assertEqual(run("a" * 256 + "j"), b"\x00")
+        self.assertEqual(run(w("-.")), b"\xff")
+        self.assertEqual(run(w("+" * 256 + ".")), b"\x00")
 
     def test_pointer_moves(self):
-        self.assertEqual(run("a" * 66 + "n" + "a" * 65 + "jNj"), b"AB")
+        self.assertEqual(run(w("+" * 66 + ">" + "+" * 65 + ".<.")), b"AB")
 
     def test_loop(self):
         # 6 * 11 = 66 = 'B'
-        self.assertEqual(run("aaaaaaBnaaaaaaaaaaaNmenj"), b"B")
+        self.assertEqual(run(w("++++++[>+++++++++++<-]>.")), b"B")
 
     def test_input_and_eof(self):
-        self.assertEqual(run("iBjie", b"hey"), b"hey")
-        self.assertEqual(run("aaaij", b""), b"\x00")
+        self.assertEqual(run(w(",[.,]"), b"hey"), b"hey")
+        self.assertEqual(run(w("+++,."), b""), b"\x00")
 
-    def test_comments_and_other_characters_are_ignored(self):
-        self.assertEqual(run("aaaa # an aside with many a's and n's\n j"), b"\x04")
-        self.assertEqual(run("A E ? a, x a !j"), b"\x02")
+    def test_separators_comments_and_other_text_are_ignored(self):
+        self.assertEqual(run("benjAminbenjAmin\nxx benjAmin, then benjamIn"), b"\x03")
+        self.assertEqual(run("benjAmin # Benjamin in a comment is fine\nbenjamIn"), b"\x01")
+
+    def test_wrong_capitalization_is_an_error(self):
+        for bad in ("benjamin", "BENJAMIN", "BEnjamin"):
+            with self.assertRaises(benjamin.BenjaminError):
+                benjamin.compile_program(bad)
 
     def test_unmatched_loops_are_errors(self):
         with self.assertRaises(benjamin.BenjaminError):
-            benjamin.compile_program("aB")
+            benjamin.compile_program(w("+["))
         with self.assertRaises(benjamin.BenjaminError):
-            benjamin.compile_program("ae")
+            benjamin.compile_program(w("+]"))
 
     def test_pointer_off_tape_is_an_error(self):
         with self.assertRaises(benjamin.BenjaminError):
-            run("N")
+            run(w("<"))
 
 
 class ExampleTests(unittest.TestCase):
@@ -83,7 +102,10 @@ class ExampleTests(unittest.TestCase):
 
 class ToolTests(unittest.TestCase):
     def test_bf2benjamin_moves_comments_out_of_the_way(self):
-        self.assertEqual(bf2benjamin.translate("+++ add three\n"), "aaa  # add three\n")
+        self.assertEqual(
+            bf2benjamin.translate("+++ add three\n"),
+            "benjAmin benjAmin benjAmin  # add three\n",
+        )
 
     def test_text2benjamin_round_trip(self):
         text = "Any text, even ünïcode ✓\n"

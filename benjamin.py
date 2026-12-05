@@ -1,29 +1,40 @@
 #!/usr/bin/env python3
-"""Benjamin: a Brainfuck-like language whose eight commands spell its name.
+"""Benjamin: a Brainfuck-like language where every command is the word "benjamin".
 
-    n  next cell          (Brainfuck >)
-    N  previous cell      (Brainfuck <)
-    a  add one            (Brainfuck +)
-    m  minus one          (Brainfuck -)
-    j  jot (output byte)  (Brainfuck .)
-    i  input byte         (Brainfuck ,)
-    B  begin loop         (Brainfuck [)
-    e  end loop           (Brainfuck ])
+Each command is "benjamin" with exactly one capital letter. Which letter is
+capitalized decides what the command does:
 
-Commands are case-sensitive: only the eight characters above do anything.
-`#` starts a comment that runs to the end of the line. Every other
-character is ignored.
+    Benjamin   begin loop: if the cell is 0, jump past the matching end   (Brainfuck [)
+    bEnjamin   end loop: if the cell is not 0, jump back to the begin     (Brainfuck ])
+    beNjamin   move the pointer right                                    (Brainfuck >)
+    benJamin   move the pointer left                                     (Brainfuck <)
+    benjAmin   add 1 to the cell                                         (Brainfuck +)
+    benjaMin   subtract 1 from the cell                                  (Brainfuck -)
+    benjamIn   output the cell as a byte                                 (Brainfuck .)
+    benjamiN   read a byte into the cell (0 at end of input)             (Brainfuck ,)
+
+A "benjamin" with no capitals or several is an error. `#` starts a comment
+that runs to the end of the line. Every other character is ignored, so
+commands may be separated by spaces, newlines or nothing at all.
 
 Usage:
     benjamin.py PROGRAM.benjamin     run a file (input comes from stdin)
-    benjamin.py -e 'aaaBnaaNme'      run code given on the command line
+    benjamin.py -e 'benjAmin benjamIn'  run code given on the command line
     benjamin.py                      start the REPL
 """
 
 import argparse
+import re
 import sys
 
-COMMANDS = "nNamjiBe"
+WORD = "benjamin"
+# Capital letter position -> the Brainfuck command it stands for.
+OPS_BY_POSITION = "[]><+-.,"
+WORD_TO_OP = {
+    WORD[:i] + WORD[i].upper() + WORD[i + 1:]: op for i, op in enumerate(OPS_BY_POSITION)
+}
+OP_TO_WORD = {op: word for word, op in WORD_TO_OP.items()}
+WORD_RE = re.compile(WORD, re.IGNORECASE)
 TAPE_SIZE = 30000
 
 
@@ -32,13 +43,22 @@ class BenjaminError(Exception):
 
 
 def tokenize(source):
-    """Yield (command, line, column) for each command, skipping comments."""
+    """Yield (op, line, column) for each command, skipping comments.
+
+    op is the matching Brainfuck character, one of [ ] > < + - . ,
+    """
     for line_no, line in enumerate(source.splitlines(), start=1):
-        for col, ch in enumerate(line, start=1):
-            if ch == "#":
-                break
-            if ch in COMMANDS:
-                yield ch, line_no, col
+        code = line.split("#", 1)[0]
+        for match in WORD_RE.finditer(code):
+            word = match.group()
+            op = WORD_TO_OP.get(word)
+            if op is None:
+                capitals = sum(ch.isupper() for ch in word)
+                raise BenjaminError(
+                    f"line {line_no}, column {match.start() + 1}: `{word}` has "
+                    f"{capitals} capital letters; a command needs exactly one"
+                )
+            yield op, line_no, match.start() + 1
 
 
 def compile_program(source):
@@ -47,7 +67,7 @@ def compile_program(source):
     Ops are tuples:
       ("move", k)   move the pointer by k
       ("add", k)    add k to the current cell (mod 256)
-      ("clear",)    set the current cell to 0 (the idiom `Bme` / `Bae`)
+      ("clear",)    set the current cell to 0 (a loop whose body is one add or subtract)
       ("out",)      write the current cell
       ("in",)       read a byte into the current cell
       ("begin", t)  if cell is 0, jump to op t (just past the matching end)
@@ -56,32 +76,32 @@ def compile_program(source):
     ops = []
     stack = []
     for ch, line, col in tokenize(source):
-        if ch in "nN":
-            step = 1 if ch == "n" else -1
+        if ch in "><":
+            step = 1 if ch == ">" else -1
             if ops and ops[-1] and ops[-1][0] == "move":
                 ops[-1] = ("move", ops[-1][1] + step)
             else:
                 ops.append(("move", step))
-        elif ch in "am":
-            step = 1 if ch == "a" else -1
+        elif ch in "+-":
+            step = 1 if ch == "+" else -1
             if ops and ops[-1] and ops[-1][0] == "add":
                 ops[-1] = ("add", ops[-1][1] + step)
             else:
                 ops.append(("add", step))
-        elif ch == "j":
+        elif ch == ".":
             ops.append(("out",))
-        elif ch == "i":
+        elif ch == ",":
             ops.append(("in",))
-        elif ch == "B":
+        elif ch == "[":
             stack.append((len(ops), line, col))
-            ops.append(None)  # patched when the matching `e` is found
-        elif ch == "e":
+            ops.append(None)  # patched when the matching end is found
+        elif ch == "]":
             if not stack:
-                raise BenjaminError(f"line {line}, column {col}: `e` with no matching `B`")
+                raise BenjaminError(f"line {line}, column {col}: `bEnjamin` (end loop) with no matching `Benjamin`")
             start, _, _ = stack.pop()
             body = ops[start + 1:]
             if len(body) == 1 and body[0][0] == "add" and body[0][1] % 2 == 1:
-                # `Bme` or `Bae`: loop until the cell is zero, i.e. clear it.
+                # Loop that only adds or subtracts an odd amount: it ends at zero, so just clear.
                 del ops[start:]
                 ops.append(("clear",))
                 continue
@@ -89,7 +109,7 @@ def compile_program(source):
             ops.append(("end", start + 1))
     if stack:
         _, line, col = stack[-1]
-        raise BenjaminError(f"line {line}, column {col}: `B` with no matching `e`")
+        raise BenjaminError(f"line {line}, column {col}: `Benjamin` (begin loop) with no matching `bEnjamin`")
     return ops
 
 
@@ -139,7 +159,7 @@ class Machine:
 
 
 def repl():
-    print("Benjamin REPL. Commands: n N a m j i B e. Type :tape, :reset, :help or :quit.")
+    print("Benjamin REPL. Commands are `benjamin` with one capital letter. Type :tape, :reset, :help or :quit.")
     machine = Machine()
     while True:
         try:
