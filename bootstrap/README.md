@@ -1,8 +1,12 @@
 # Bootstrapping: a Benjamin compiler and interpreter written in Benjamin
 
-This directory has two programs written in Benjamin: a compiler to C (below)
-and an interpreter, `benjamini.benjamin` (see "The self-interpreter" further
-down).
+This directory has three programs written in Benjamin: a compiler to C (below),
+a compiler that writes a native executable directly with no C compiler
+involved (see "The native compiler" further down), and an interpreter,
+`benjamini.benjamin` (see "The self-interpreter").
+The sections up to "The self-interpreter" describe the C compiler, which
+needs a C compiler to turn its output into a program; "The native compiler" at
+the end does not.
 
 `bootstrap/benjaminc.benjamin` is a compiler from Benjamin to C, and it is
 itself a Benjamin program. It reads Benjamin source on stdin and writes C on
@@ -264,3 +268,225 @@ walk over its own 18,623 commands in both directions.
   non-ASCII look-alikes and line ends applies here too (`\v` and `\f` do
   not end a comment).
 - The program text cannot contain `!` outside comments.
+
+## The native compiler: Benjamin to x86-64 with no C compiler
+
+`bootstrap/benjaminelf.benjamin` is a second compiler written in Benjamin. It
+reads Benjamin source on stdin and writes the bytes of a static Linux x86-64
+ELF executable on stdout. There is no C compiler and no assembler anywhere in
+the chain: each command becomes real machine code, written by the compiler
+itself. Like the others it is generated, by `build_benjaminelf.py`
+(with `tools/bfasm.py` and `frontend.py`), and it can compile itself.
+
+```sh
+python3 benjamin.py bootstrap/benjaminelf.benjamin < bootstrap/benjaminelf.benjamin > stage1
+chmod +x stage1
+./stage1 < examples/hello.benjamin > hello && chmod +x hello && ./hello
+```
+
+### The chain
+
+| Stage | What | How it is made |
+| ----- | ---- | -------------- |
+| 0 | `benjamin.py` | already exists |
+| 1 | `stage1`, an ELF executable | `python3 benjamin.py bootstrap/benjaminelf.benjamin < bootstrap/benjaminelf.benjamin > stage1` |
+| 2 | `stage2` | `./stage1 < bootstrap/benjaminelf.benjamin > stage2` |
+| seed | `bootstrap/benjaminelf.seed` | the committed copy of `stage1` |
+
+`stage1` and `stage2` are byte-identical, so the compiler is a fixed point
+without a C compiler having been involved. With only the committed seed you
+need neither Python nor a C compiler:
+
+```sh
+bootstrap/benjaminelf.seed < bootstrap/benjaminelf.benjamin > benjaminelf
+chmod +x benjaminelf
+./benjaminelf < examples/hello.benjamin > hello && chmod +x hello && ./hello
+```
+
+The compiler cannot set the executable bit; it only writes bytes, so you
+`chmod +x` the result. (The seed is committed with the bit set.) The seed is a
+binary that you cannot read, so it is only as trustworthy as the check that
+`native.sh` makes: it equals what `benjamin.py` builds from the source in
+stage 1.
+
+### Running the checks
+
+```sh
+bootstrap/native.sh
+```
+
+It prints a header for each stage and exits non-zero at the first failure. It
+checks that:
+
+1. `benjaminelf.benjamin` is what `build_benjaminelf.py` generates now, and (if
+   `nasm` is installed) that the machine code constants in the generator are
+   what `nasm` makes of `bootstrap/elfruntime.asm`.
+2. `stage1` (made by `benjamin.py`) and `stage2` (made by `stage1`) are
+   identical, and the executable `stage2` also reproduces them.
+3. The cross-check: the same compiler built through the C path (the seed
+   `benjaminc.c` is built with gcc, compiles `benjaminelf.benjamin` to C, gcc
+   builds that) writes a byte-identical file for `benjaminelf.benjamin`. The C
+   compiler is used only here and is skipped when there is none.
+4. `bootstrap/benjaminelf.seed` equals `stage1` (`UPDATE_SEED=1` overwrites it).
+5. Every program in `examples/` compiled by `stage1` prints what `benjamin.py`
+   prints (mandelbrot: the saved output). `benjamini.benjamin` compiled by
+   `stage1` runs hello through itself. `BENJAMIN_TOWER=1` also runs the
+   tower (very slow with this compiler).
+6. Wrapping, end of input, both ends of the tape, and all compile errors.
+
+`tests/test_native.py` covers the same ground in unit tests (it uses the seed,
+and skips on anything but Linux x86-64).
+
+### Design
+
+A Benjamin program can't seek in its output and the compiler has 30,000 cells,
+so the compiler cannot back-patch anything: not the size of a file, and not
+the jump offset of a forward `Benjamin`. The compiler therefore writes
+constants only, in input order, and the executable finishes the job when it
+starts.
+
+**Blocks.** Every command becomes a block of exactly 16 bytes, so the code is an
+array that can be walked in strides of 16. The last bytes of each block are a
+multi-byte NOP whose displacement ends in a tag byte, so the byte at offset 15
+tells what the block is and the CPU skips the padding:
+
+| Tag | Word | Block (rbx is the tape pointer) |
+| --- | ---- | ------------------------------- |
+| 1 | `Benjamin` | `cmp byte [rbx],0` / `jz rel32` (patched at start-up) |
+| 2 | `bEnjamin` | `cmp byte [rbx],0` / `jnz rel32` (patched at start-up) |
+| 3 | `beNjamin` | `inc ebx` / `cmp ebx,TAPE_END` / `jb +2` / `call rbp` |
+| 4 | `benJamin` | `dec ebx` / `cmp ebx,TAPE` / `jae +2` / `call rbp` |
+| 5 | `benjAmin` | `inc byte [rbx]` |
+| 6 | `benjaMin` | `dec byte [rbx]` |
+| 7 | `benjamIn` | `call r12` (the output routine) |
+| 8 | `benjamiN` | `call r13` (the input routine) |
+| 9 | a bad word | `ud2` (never reached) |
+| 255 | end of the program | `jmp r15` (the exit routine) |
+
+`call rbp` is the "pointer moved off the tape" routine; the check is two
+instructions, not a table lookup. The templates, the ELF headers and the
+routines are assembled from `elfruntime.asm` (the source, kept as
+documentation and checked against the generator by a test; the generated
+compiler does not need it). `objdump -D -b binary -mi386:x86-64 -M intel` shows
+them.
+
+**Loops, without offsets in the output.** The output starts with the fixed
+prefix (ELF headers, a start-up routine, the `out`, `inp`, `err` and `quit`
+routines, 0x300 bytes), then one block per command, then the end block. When the
+program starts, the start-up routine walks the blocks once, in strides of 16:
+at a tag 1 it pushes the address on the machine stack; at a tag 2 it pops the
+matching `Benjamin` and writes both rel32 fields (the `jz` of the `Benjamin`
+goes to the block after the `bEnjamin`, the `jnz` of the `bEnjamin` goes to the
+block after the `Benjamin`). That is a small linker pass in the executable
+itself, in the same way a dynamic loader applies relocations. After it, every
+loop is a plain `cmp`/`jz`/`jnz` and there is no interpretation of any kind at
+run time. This needs the code segment to be writable, so it is mapped
+read-write-execute. The same walk finds every error, so the compiler
+needs no loop counter (and has no 255-level limit like the C compiler).
+
+**Errors are found when the program starts.** The compiler can only write bytes,
+so it cannot refuse a program. A `benjamin` that is not a command becomes a tag 9
+block. The start-up walk exits 1 before anything has run, writing one of these
+to stderr, in source order as `benjamin.py` does (without line and column):
+
+```
+benjamin: bad capitalization
+benjamin: bEnjamin (end loop) with no matching Benjamin
+benjamin: Benjamin (begin loop) with no matching bEnjamin
+benjamin: program too large
+```
+
+An unmatched loop therefore never produces a jump, wild or otherwise: the
+patching only happens for pairs that matched, and the program is not entered if
+any loop is left over. The compiler itself always exits 0.
+
+**Run time.** The tape is 30,000 bytes of zero-filled memory; `rbx` holds the
+address. `<` and `>` check the bounds after moving and call `err`, which
+flushes the output, writes `benjamin: pointer moved off the tape` on stderr and
+exits 1. Output is buffered (64 KiB) and written with `write(1, ...)`; the buffer is flushed
+when it is full, before every read, on `err` and at normal exit (status 0).
+Input is `read(0, cell, 1)` per `benjamiN`; anything but one byte read (end of
+input) stores 0. `EINTR` is retried.
+
+### The ELF file, and why this is valid
+
+```
+$ readelf -h -l bootstrap/benjaminelf.seed
+  Type: EXEC   Machine: Advanced Micro Devices X86-64   Entry point address: 0x4000b0
+  LOAD  offset 0x0  vaddr 0x400000  filesz 0x4000000  memsz 0x4000000  RWE  align 0x1000
+  LOAD  offset 0x0  vaddr 0x5000000 filesz 0x0        memsz 0x20000    RW   align 0x1000
+```
+
+The header must be written before the compiler has seen the program, so it
+cannot say how long the file is. The code segment claims 64 MiB for both
+`p_filesz` and `p_memsz`, far more than any file the compiler writes. On Linux
+that is valid, for these reasons (and the experiments below confirm each on
+the kernel this was built on, Linux 6.18):
+
+- The kernel maps `p_filesz` bytes of the file with `mmap`. Mapping beyond the
+  end of a file is allowed; only touching a page that lies wholly beyond it
+  fails (SIGBUS). The rest of the last file page reads as zeros. The program
+  only ever executes and reads up to the end block, and the start-up walk
+  stops there, so no page past the end of the file is touched. A file with
+  the end block cut off dies of SIGBUS, as expected (tried: exit by signal 7).
+- With `p_filesz == p_memsz` the loader has no zeroing to do after the file
+  data. (When `p_memsz` is larger it zeroes the end of the last file page,
+  which also worked here, but this keeps it out of play.)
+- The tape and the output buffer are a second segment with `p_filesz` 0 and 128
+  KiB of `p_memsz`: pure bss, zero pages that the kernel supplies on demand.
+- The mapping is 64 MiB of private writable address space. It costs no memory
+  until pages are touched, but it does count against strict overcommit
+  accounting (`vm.overcommit_memory=2`).
+- The start-up code needs to patch the code, so the segment is RWX. Systems that
+  forbid writable and executable mappings (some SELinux policies, W^X
+  hardening) would refuse to run the file.
+
+Experiments: files cut to the exact size, a
+1 GiB `p_filesz`, and a larger `p_memsz` all ran hello correctly; a 4,194,255
+command program (the maximum) ran, and a file with one more block printed
+`benjamin: program too large`.
+
+This is Linux behaviour, not something the ELF specification promises (it says
+`p_filesz` bytes are in the file), and it has only been tried on this kernel.
+Nothing is read from the section header table, and `e_shnum` is 0.
+
+### Limits
+
+- At most 4,194,255 commands (the 64 MiB code segment divided into 16-byte blocks,
+  less the end block and the 0x300-byte prefix). One more prints
+  `benjamin: program too large`.
+- Pairing loops uses the machine stack, 8 bytes per open loop, so about a
+  million loops open at once (the default 8 MiB stack) would overflow it and
+  crash the program at start-up. A million nested loops is 8 MB of source.
+- Linux x86-64 only. The tape is at a fixed address, so the executable is not
+  position independent.
+- The code is straight: no run-length folding, no clear-loop recognition.
+  `bfasm`-generated programs are long runs of `+` and `>`, so this costs speed
+  (see the timings), not correctness.
+
+### Differences from benjamin.py
+
+- Errors are found when the executable starts, not when it is compiled, and
+  carry no line and column.
+- Everything under "Differences" for the C compiler about NUL bytes,
+  non-ASCII look-alikes and line ends applies (it is the same front end).
+- Output goes through a 64 KiB buffer: a program killed by a signal loses what
+  was in it.
+
+### Timings
+
+Measured on one machine (a small cloud container, Python 3.13, 4 cores):
+
+| Step | Time |
+| ---- | ---- |
+| Stage 1: `benjamin.py` compiles `benjaminelf.benjamin` (about 22,500 commands, 213 KB) | about 31 s |
+| Stage 2: native `stage1` compiles the same source | 1.6 s |
+| Mandelbrot, compiled by `stage1`, run natively | 4.5 s (about 3 min 50 s in `benjamin.py`) |
+| `examples/` other than mandelbrot | under 0.01 s each |
+| `bootstrap/native.sh`, whole run (includes the C-path cross-check) | about 50 s |
+| `benjaminelf.seed` | 360,784 bytes |
+
+Stage 2 is slow next to the C compiler (0.01 s) because gcc folds the compiler's
+long runs of `+` and `>` and turns its loops into arithmetic; the native
+compiler executes about 2 x 10^9 commands per second (mandelbrot's 10.5 billion in 4.5 s), one
+block each.

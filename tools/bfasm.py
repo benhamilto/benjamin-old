@@ -439,11 +439,16 @@ class Asm:
         self.goto(v)
         self._atom(".")
 
-    def print_str(self, text):
-        """Output a constant string (str is encoded as UTF-8, or pass bytes)."""
+    def print_str(self, text, label=None):
+        """Output a constant string (str is encoded as UTF-8, or pass bytes).
+        `label` replaces the `#` comment that quotes the string; use it for
+        binary data, which should not be copied into a comment."""
         data = text.encode("utf-8") if isinstance(text, str) else bytes(text)
-        shown = data.decode("latin-1")[:60].replace("\n", "\\n")
-        self.comment(f'print "{shown}"' + ("..." if len(data) > 60 else ""))
+        if label is None:
+            shown = data.decode("latin-1")[:60].replace("\n", "\\n")
+            self.comment(f'print "{shown}"' + ("..." if len(data) > 60 else ""))
+        else:
+            self.comment(label)
         t = self.temp()
         prev = 0
         for b in data:

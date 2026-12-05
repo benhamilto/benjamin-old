@@ -18,8 +18,8 @@ With bang=True a `!` outside a comment ends the source, as end of input does
 (`!` inside a comment is just a comment character). The generators use this
 to read "program, `!`, program input" from one stream.
 
-build_benjaminc.py (Benjamin to C compiler) and build_benjamini.py (the
-self-interpreter) both use this. Any change here must keep the output of
+build_benjaminc.py (Benjamin to C compiler), build_benjaminelf.py (Benjamin to
+x86-64 compiler) and build_benjamini.py (the self-interpreter) all use this. Any change here must keep the output of
 build_benjaminc.py byte-identical unless the compiler is meant to change;
 bootstrap.sh checks that.
 """
